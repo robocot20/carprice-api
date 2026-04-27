@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: carprice-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python seed_database.py
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///./carprice.db
+      - key: CORS_ORIGINS
+        value: https://carprice-cotizador.vercel.app,http://localhost:5173
+      - key: SCRAPER_API_KEY
+        generateValue: true
+      - key: PYTHON_VERSION
+        value: "3.11"
