@@ -733,7 +733,7 @@ PRECIOS_BASE_MARCA = {
 }
 
 # Años disponibles
-AÑOS = list(range(2010, 2025))
+AÑOS = list(range(2008, 2027))
 
 
 def calcular_precio(marca: str, modelo: str, submodelo: str, año: int, condicion: str) -> float:

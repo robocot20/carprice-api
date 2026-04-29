@@ -39,6 +39,7 @@ class GoogleVehicleSearch:
         self,
         marca: str,
         modelo: Optional[str] = None,
+        submodelo: Optional[str] = None,
         año: Optional[int] = None,
         max_results: int = 20,
     ) -> List[Dict]:
@@ -52,7 +53,7 @@ class GoogleVehicleSearch:
         Returns:
             Lista de vehículos con precios encontrados
         """
-        queries = self._build_queries(marca, modelo, año)
+        queries = self._build_queries(marca, modelo, año, submodelo)
         all_results = []
 
         for query in queries[:3]:  # Máximo 3 queries para no abusar
@@ -77,7 +78,7 @@ class GoogleVehicleSearch:
         logger.info(f"Google: {len(unique)} precios únicos encontrados")
         return unique[:max_results]
 
-    def _build_queries(self, marca: str, modelo: Optional[str], año: Optional[int]) -> List[str]:
+    def _build_queries(self, marca: str, modelo: Optional[str], año: Optional[int], submodelo: Optional[str] = None) -> List[str]:
         """
         Construye queries optimizadas para el mercado dominicano.
         
@@ -89,6 +90,8 @@ class GoogleVehicleSearch:
         vehiculo = marca
         if modelo:
             vehiculo += f" {modelo}"
+        if submodelo:
+            vehiculo += f" {submodelo}"
         if año:
             vehiculo += f" {año}"
 

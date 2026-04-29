@@ -20,8 +20,8 @@ class BCRDScraper:
     """Obtiene la tasa de cambio USD/DOP del BCRD"""
     
     # PRO-001: URLs reales del BCRD
-    API_URL = "https://www.bancentral.gov.do/Home/GetTasasMonetarias"
-    WEB_URL = "https://www.bancentral.gov.do/a/d/3893-bancos-multiples-2"
+    API_URL = "https://www.bancentral.gov.do/a/d/2532-tipo-de-cambio-del-dolar"
+    WEB_URL = "https://www.bancentral.gov.do/tasas-de-cambio"
     HOME_URL = "https://www.bancentral.gov.do/"
     
     DEFAULT_TASA_COMPRA = 58.9769

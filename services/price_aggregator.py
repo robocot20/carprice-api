@@ -65,10 +65,14 @@ class PriceAggregator:
 
         # Paso 2: Si hay pocos resultados, consultar DGII
         if enable_dgii and result['cantidad'] <= MIN_RESULTS_DGII and marca:
-            dgii_vehicles = PriceAggregator._fetch_dgii(marca, modelo, año_desde)
+            dgii_vehicles = PriceAggregator._fetch_dgii(marca, modelo, año_desde, submodelo)
             if dgii_vehicles:
                 rate = BCRDService.get_current_rate()
-                # Convertir precios DGII (DOP) a USD
+                # Filtrar por submodelo si fue especificado
+                if submodelo:
+                    dgii_vehicles = [v for v in dgii_vehicles 
+                                     if not v.get('submodelo') or submodelo.lower() in v.get('submodelo', '').lower()]
+                # Convertir precios DGII (DOP) a USD usando tasa de compra
                 for v in dgii_vehicles:
                     if v.get('precio_dop', 0) > 0 and v.get('precio_usd', 0) == 0:
                         v['precio_usd'] = round(v['precio_dop'] / rate['compra'], 2)
@@ -84,9 +88,14 @@ class PriceAggregator:
 
         # Paso 3: Si aún hay pocos, consultar Google
         if enable_google and result['cantidad'] <= MIN_RESULTS_GOOGLE and marca:
-            google_vehicles = PriceAggregator._fetch_google(marca, modelo, año_desde)
+            google_vehicles = PriceAggregator._fetch_google(marca, modelo, año_desde, submodelo)
             if google_vehicles:
                 rate = BCRDService.get_current_rate()
+                # Filtrar por submodelo si fue especificado
+                if submodelo:
+                    google_vehicles = [v for v in google_vehicles
+                                       if not v.get('submodelo') or submodelo.lower() in v.get('submodelo', '').lower()]
+                # Convertir precios DOP a USD usando tasa de compra
                 for v in google_vehicles:
                     if v.get('precio_dop', 0) > 0 and v.get('precio_usd', 0) == 0:
                         v['precio_usd'] = round(v['precio_dop'] / rate['compra'], 2)
@@ -108,7 +117,7 @@ class PriceAggregator:
         return result
 
     @staticmethod
-    def _fetch_dgii(marca: str, modelo: Optional[str], año: Optional[int]) -> List[Dict]:
+    def _fetch_dgii(marca: str, modelo: Optional[str], año: Optional[int], submodelo: Optional[str] = None) -> List[Dict]:
         """
         Consulta la DGII en todas las categorías disponibles:
         - Vehículos Livianos
@@ -128,12 +137,12 @@ class PriceAggregator:
             return []
 
     @staticmethod
-    def _fetch_google(marca: str, modelo: Optional[str], año: Optional[int]) -> List[Dict]:
+    def _fetch_google(marca: str, modelo: Optional[str], año: Optional[int], submodelo: Optional[str] = None) -> List[Dict]:
         """Consulta Google con manejo de errores."""
         try:
             from scraper.google_search import google_vehicle_search
             return google_vehicle_search.search_prices(
-                marca=marca, modelo=modelo, año=año, max_results=15,
+                marca=marca, modelo=modelo, submodelo=submodelo, año=año, max_results=15,
             )
         except Exception as e:
             logger.warning(f"Error consultando Google: {e}")

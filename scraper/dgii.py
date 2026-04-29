@@ -2,12 +2,19 @@
 Scraper para la DGII (Dirección General de Impuestos Internos)
 Portal: https://dgii.gov.do/vehiculosMotor/consultas/Paginas/default.aspx
 
-Consulta valores de vehículos en TRES categorías:
-  1. Vehículos Livianos  → ConsultaAutos2.aspx
-  2. Vehículos Pesados   → valoresVehiculosPesados (iframe interno)
-  3. Camiones/Autobuses  → valoresCamionesAutobuses (iframe interno)
+URLs REALES de formularios (verificadas 27 abril 2026):
+  - Livianos:  https://dgii.gov.do/app/WebApps/ConsultasWeb2/ConsultasWeb/consultas/vehiculosLivianos.aspx
+  - Pesados:   https://dgii.gov.do/app/WebApps/ConsultasWeb2/ConsultasWeb/consultas/vehiculosPesados.aspx
+  - Camiones:  https://dgii.gov.do/app/WebApps/ConsultasWeb2/ConsultasWeb/consultas/camionesAutobuses.aspx
 
-Los valores de la DGII son tasaciones fiscales oficiales en DOP.
+Controles ASP.NET del formulario de livianos (descubiertos por inspección):
+  - Marca:     ctl00$cphMain$ddlMarca (dropdown con ~250 marcas)
+  - Modelo:    ctl00$cphMain$ddlModelo (se carga al seleccionar marca)
+  - Categoría: ctl00$cphMain$ddlCategoria
+  - Año:       ctl00$cphMain$ddlAnio
+  - Tabla:     ctl00$cphMain$dgVehiculosLivianos (DataGrid con Marca|Modelo|Tipo|Año|Valor)
+
+Los valores están en DOP (pesos dominicanos).
 """
 
 import requests
@@ -23,31 +30,33 @@ logger = logging.getLogger(__name__)
 class DGIIScraper:
     """Scraper para valores de vehículos de la DGII — todas las categorías."""
 
-    # Portal principal
     PORTAL_URL = "https://dgii.gov.do/vehiculosMotor/consultas/Paginas/default.aspx"
 
-    # URLs de consulta por categoría (formularios internos de la DGII)
+    # URLs REALES verificadas (ConsultasWeb2, NO ConsultasWeb)
     ENDPOINTS = {
         'livianos': {
-            'page': "https://dgii.gov.do/vehiculosMotor/consultas/Paginas/valoresVehiculosLivianos.aspx",
-            'form': "https://dgii.gov.do/app/WebApps/Consultas/valoresVehiculosLivianos/ConsultaAutos2.aspx",
+            'url': "https://dgii.gov.do/app/WebApps/ConsultasWeb2/ConsultasWeb/consultas/vehiculosLivianos.aspx",
+            'grid_id': 'ctl00$cphMain$dgVehiculosLivianos',
             'label': 'Vehículos Livianos',
         },
         'pesados': {
-            'page': "https://dgii.gov.do/vehiculosMotor/consultas/Paginas/valoresVehiculosPesados.aspx",
-            'form': "https://dgii.gov.do/app/WebApps/Consultas/valoresVehiculosPesados/ConsultaPesados.aspx",
+            'url': "https://dgii.gov.do/app/WebApps/ConsultasWeb2/ConsultasWeb/consultas/vehiculosPesados.aspx",
+            'grid_id': 'ctl00$cphMain$dgVehiculosPesados',
             'label': 'Vehículos Pesados',
         },
         'camiones': {
-            'page': "https://dgii.gov.do/vehiculosMotor/consultas/Paginas/valoresCamionesAutobuses.aspx",
-            'form': "https://dgii.gov.do/app/WebApps/Consultas/valoresCamionesAutobuses/ConsultaCamiones.aspx",
+            'url': "https://dgii.gov.do/app/WebApps/ConsultasWeb2/ConsultasWeb/consultas/camionesAutobuses.aspx",
+            'grid_id': 'ctl00$cphMain$dgCamionesAutobuses',
             'label': 'Camiones y Autobuses',
         },
-        'fidedignos': {
-            'page': "https://dgii.gov.do/vehiculosMotor/consultas/Paginas/Valores-Fidedignos.aspx",
-            'form': "https://dgii.gov.do/app/WebApps/Consultas/valoresVehiculosLivianos/ConsultaAutos2.aspx",
-            'label': 'Valores Fidedignos',
-        },
+    }
+
+    # Nombres de controles ASP.NET del formulario
+    CONTROLS = {
+        'marca': 'ctl00$cphMain$ddlMarca',
+        'modelo': 'ctl00$cphMain$ddlModelo',
+        'categoria': 'ctl00$cphMain$ddlCategoria',
+        'año': 'ctl00$cphMain$ddlAnio',
     }
 
     HEADERS = {
@@ -69,18 +78,14 @@ class DGIIScraper:
         categorias: Optional[List[str]] = None,
     ) -> List[Dict]:
         """
-        Consulta valores en todas las categorías de la DGII.
-        
+        Consulta valores en la DGII.
+
         Args:
-            marca: Marca del vehículo
-            modelo: Modelo del vehículo
+            marca: Marca (debe coincidir con nombre DGII, ej: "HONDA", "TOYOTA")
+            modelo: Modelo
             año: Año del vehículo
-            max_results: Máximo de resultados totales
-            categorias: Lista de categorías a consultar.
-                        Default: ['livianos', 'pesados', 'camiones']
-        
-        Returns:
-            Lista de vehículos con valores fiscales
+            max_results: Máximo de resultados
+            categorias: ['livianos', 'pesados', 'camiones']
         """
         if categorias is None:
             categorias = ['livianos', 'pesados', 'camiones']
@@ -92,302 +97,208 @@ class DGIIScraper:
                 continue
 
             endpoint = self.ENDPOINTS[cat]
-            logger.info(f"DGII [{endpoint['label']}]: Consultando marca={marca}, modelo={modelo}, año={año}")
+            logger.info(f"DGII [{endpoint['label']}]: marca={marca}, modelo={modelo}, año={año}")
 
             try:
-                vehicles = self._query_category(
-                    endpoint, marca, modelo, año,
-                    max_results=max_results - len(all_vehicles),
+                vehicles = self._query_endpoint(
+                    endpoint['url'], marca, modelo, año,
+                    max_results - len(all_vehicles),
                 )
-                # Etiquetar la categoría
                 for v in vehicles:
                     v['categoria_dgii'] = endpoint['label']
-
                 all_vehicles.extend(vehicles)
 
                 if len(all_vehicles) >= max_results:
                     break
-
             except Exception as e:
                 logger.warning(f"DGII [{endpoint['label']}]: Error - {e}")
                 continue
 
-        logger.info(f"DGII total: {len(all_vehicles)} vehículos de {len(categorias)} categoría(s)")
+        logger.info(f"DGII total: {len(all_vehicles)} vehículos")
         return all_vehicles[:max_results]
 
-    def _query_category(
-        self, endpoint: Dict, marca: Optional[str],
-        modelo: Optional[str], año: Optional[int],
-        max_results: int = 30,
-    ) -> List[Dict]:
-        """Consulta una categoría específica de la DGII."""
-        vehicles = []
-
-        # Estrategia 1: Intentar el formulario directo
-        try:
-            vehicles = self._query_form(endpoint['form'], marca, modelo, año, max_results)
-            if vehicles:
-                return vehicles
-        except Exception as e:
-            logger.debug(f"DGII form fallback: {e}")
-
-        # Estrategia 2: Intentar la página contenedora (puede tener iframe con src)
-        try:
-            vehicles = self._query_page(endpoint['page'], marca, modelo, año, max_results)
-            if vehicles:
-                return vehicles
-        except Exception as e:
-            logger.debug(f"DGII page fallback: {e}")
-
-        return vehicles
-
-    def _query_form(
-        self, form_url: str, marca: Optional[str],
+    def _query_endpoint(
+        self, url: str, marca: Optional[str],
         modelo: Optional[str], año: Optional[int],
         max_results: int,
     ) -> List[Dict]:
-        """Consulta un formulario ASP.NET de la DGII."""
-        # Paso 1: GET para obtener ViewState
-        resp = self.session.get(form_url, timeout=15)
-        if resp.status_code != 200:
+        """Consulta un endpoint específico de la DGII."""
+
+        # Paso 1: GET para obtener ViewState y opciones de dropdowns
+        try:
+            resp = self.session.get(url, timeout=15)
+            if resp.status_code != 200:
+                logger.warning(f"DGII GET: HTTP {resp.status_code}")
+                return []
+        except requests.Timeout:
+            logger.warning("DGII: Timeout en GET")
             return []
 
         soup = BeautifulSoup(resp.text, 'html.parser')
-        viewstate = self._get_aspnet_field(soup, '__VIEWSTATE')
-        if not viewstate:
-            # Intentar parsear la página directamente si tiene datos
-            return self._extract_from_html(resp.text, marca, modelo, año, max_results)
 
-        # Paso 2: POST con filtros
+        # Extraer campos ASP.NET
+        viewstate = self._get_hidden(soup, '__VIEWSTATE')
+        viewstate_gen = self._get_hidden(soup, '__VIEWSTATEGENERATOR')
+        event_validation = self._get_hidden(soup, '__EVENTVALIDATION')
+
+        if not viewstate:
+            # Si no hay ViewState, intentar parsear la página directamente
+            return self._parse_table(resp.text, marca, modelo, año, max_results)
+
+        # Paso 2: Encontrar el valor de la marca en el dropdown
+        marca_value = self._find_option_value(soup, self.CONTROLS['marca'], marca)
+        if not marca_value and marca:
+            # Intentar con el nombre en mayúsculas (la DGII usa MAYÚSCULAS)
+            marca_value = self._find_option_value(soup, self.CONTROLS['marca'], marca.upper())
+
+        # Paso 3: POST con la marca seleccionada
         data = {
             '__VIEWSTATE': viewstate,
-            '__VIEWSTATEGENERATOR': self._get_aspnet_field(soup, '__VIEWSTATEGENERATOR'),
-            '__EVENTVALIDATION': self._get_aspnet_field(soup, '__EVENTVALIDATION'),
+            '__VIEWSTATEGENERATOR': viewstate_gen,
+            '__EVENTVALIDATION': event_validation,
+            '__EVENTTARGET': self.CONTROLS['marca'],
+            '__EVENTARGUMENT': '',
+            self.CONTROLS['marca']: marca_value or '',
         }
 
-        # Detectar controles del formulario
-        for control in soup.find_all(['select', 'input']):
-            name = control.get('name', '').lower()
-            ctrl_name = control.get('name', '')
-            if not ctrl_name:
-                continue
+        if año:
+            data[self.CONTROLS['año']] = str(año)
 
-            if marca and ('marca' in name or 'brand' in name or 'make' in name):
-                data[ctrl_name] = marca
-            elif modelo and ('modelo' in name or 'model' in name):
-                data[ctrl_name] = modelo
-            elif año and ('año' in name or 'ano' in name or 'year' in name):
-                data[ctrl_name] = str(año)
-            elif 'buscar' in name or 'search' in name or 'btn' in name:
-                data[ctrl_name] = control.get('value', 'Buscar')
-
-        resp2 = self.session.post(form_url, data=data, timeout=15)
-        if resp2.status_code != 200:
+        try:
+            resp2 = self.session.post(url, data=data, timeout=15)
+            if resp2.status_code != 200:
+                return []
+        except requests.Timeout:
+            logger.warning("DGII: Timeout en POST marca")
             return []
 
-        return self._extract_from_html(resp2.text, marca, modelo, año, max_results)
+        # Si hay modelo, hacer segundo POST
+        if modelo:
+            soup2 = BeautifulSoup(resp2.text, 'html.parser')
+            viewstate2 = self._get_hidden(soup2, '__VIEWSTATE')
+            event_validation2 = self._get_hidden(soup2, '__EVENTVALIDATION')
+            modelo_value = self._find_option_value(soup2, self.CONTROLS['modelo'], modelo)
 
-    def _query_page(
-        self, page_url: str, marca: Optional[str],
-        modelo: Optional[str], año: Optional[int],
-        max_results: int,
-    ) -> List[Dict]:
-        """Consulta la página contenedora que puede tener un iframe."""
-        resp = self.session.get(page_url, timeout=15)
-        if resp.status_code != 200:
-            return []
+            if modelo_value and viewstate2:
+                data2 = {
+                    '__VIEWSTATE': viewstate2,
+                    '__VIEWSTATEGENERATOR': self._get_hidden(soup2, '__VIEWSTATEGENERATOR'),
+                    '__EVENTVALIDATION': event_validation2,
+                    '__EVENTTARGET': self.CONTROLS['modelo'],
+                    '__EVENTARGUMENT': '',
+                    self.CONTROLS['marca']: marca_value or '',
+                    self.CONTROLS['modelo']: modelo_value,
+                }
+                if año:
+                    data2[self.CONTROLS['año']] = str(año)
 
-        soup = BeautifulSoup(resp.text, 'html.parser')
+                try:
+                    resp2 = self.session.post(url, data=data2, timeout=15)
+                except requests.Timeout:
+                    logger.warning("DGII: Timeout en POST modelo")
 
-        # Buscar iframe con la URL del formulario real
-        iframes = soup.find_all('iframe')
-        for iframe in iframes:
-            src = iframe.get('src', '')
-            if src and 'Consulta' in src:
-                # Intentar con la URL del iframe
-                if not src.startswith('http'):
-                    src = 'https://dgii.gov.do' + src
-                return self._query_form(src, marca, modelo, año, max_results)
+        return self._parse_table(resp2.text, marca, modelo, año, max_results)
 
-        # Sin iframe, intentar parsear la página directamente
-        return self._extract_from_html(resp.text, marca, modelo, año, max_results)
-
-    def _extract_from_html(
+    def _parse_table(
         self, html: str, marca: Optional[str],
         modelo: Optional[str], año: Optional[int],
         max_results: int,
     ) -> List[Dict]:
-        """Extrae datos de vehículos de cualquier HTML de la DGII."""
+        """Parsea la tabla DataGrid de la DGII."""
         soup = BeautifulSoup(html, 'html.parser')
         vehicles = []
 
-        # Estrategia A: Tablas con datos tabulares
-        for table in soup.find_all('table'):
+        # Buscar la tabla de resultados (DataGrid ASP.NET)
+        tables = soup.find_all('table')
+        for table in tables:
             rows = table.find_all('tr')
             if len(rows) < 2:
                 continue
 
-            for row in rows[1:]:  # Skip header
-                cells = row.find_all('td')
-                if len(cells) >= 3:
-                    vehicle = self._parse_table_row(cells)
-                    if vehicle and self._matches_filter(vehicle, marca, modelo, año):
-                        vehicles.append(vehicle)
-                        if len(vehicles) >= max_results:
-                            return vehicles
-
-        # Estrategia B: GridView ASP.NET (clases como GridView, DataGrid)
-        if not vehicles:
-            grids = soup.find_all(['div', 'table'], class_=re.compile(r'grid|Grid|data|Data', re.I))
-            for grid in grids:
-                rows = grid.find_all('tr')
-                for row in rows[1:]:
-                    cells = row.find_all('td')
-                    if len(cells) >= 3:
-                        vehicle = self._parse_table_row(cells)
-                        if vehicle and self._matches_filter(vehicle, marca, modelo, año):
-                            vehicles.append(vehicle)
-                            if len(vehicles) >= max_results:
-                                return vehicles
-
-        # Estrategia C: Texto libre con patrones de precio
-        if not vehicles:
-            vehicles = self._extract_from_text(soup.get_text(), marca, modelo, año, max_results)
-
-        return vehicles
-
-    def _parse_table_row(self, cells) -> Optional[Dict]:
-        """Parsea una fila de tabla de la DGII."""
-        try:
-            texts = [c.get_text(strip=True) for c in cells]
-            texts = [t for t in texts if t]  # Remove empty
-
-            if len(texts) < 3:
-                return None
-
-            # Intentar detectar los campos por posición y contenido
-            marca_text = ''
-            modelo_text = ''
-            año_val = 0
-            valor = 0
-
-            for i, t in enumerate(texts):
-                # Detectar año (4 dígitos entre 1990 y 2030)
-                año_match = re.search(r'\b(19[9]\d|20[0-2]\d)\b', t)
-                if año_match and not año_val:
-                    año_val = int(año_match.group(1))
-                    continue
-
-                # Detectar valor monetario
-                valor_match = re.search(r'[\$RD]*\s*([\d,]+(?:\.\d{2})?)', t)
-                if valor_match and not valor:
-                    try:
-                        v = float(valor_match.group(1).replace(',', ''))
-                        if v > 1000:  # Valor razonable
-                            valor = v
-                            continue
-                    except ValueError:
-                        pass
-
-                # El resto son marca/modelo
-                if not marca_text:
-                    marca_text = t
-                elif not modelo_text:
-                    modelo_text = t
-
-            if not marca_text or valor <= 0:
-                return None
-
-            return {
-                'source': 'dgii',
-                'marca': marca_text.strip()[:100],
-                'modelo': modelo_text.strip()[:100],
-                'submodelo': texts[4].strip()[:100] if len(texts) > 4 else '',
-                'año': año_val,
-                'precio_dop': valor,
-                'precio_usd': 0,
-                'moneda': 'DOP',
-                'condicion': 'Referencia DGII',
-                'tipo_valor': 'tasacion_fiscal',
-                'fecha_consulta': datetime.now().isoformat(),
-            }
-        except Exception:
-            return None
-
-    def _extract_from_text(
-        self, text: str, marca: Optional[str],
-        modelo: Optional[str], año: Optional[int],
-        max_results: int,
-    ) -> List[Dict]:
-        """Extrae precios de texto libre."""
-        vehicles = []
-
-        # Marcas comunes para detectar en texto
-        marcas_conocidas = (
-            'Toyota|Honda|Hyundai|Kia|Nissan|Ford|Chevrolet|Jeep|BMW|Mercedes|'
-            'Mazda|Mitsubishi|Dodge|Lexus|Audi|Volkswagen|Suzuki|BYD|Chery|'
-            'Geely|Isuzu|Peugeot|Renault|Volvo|Subaru|Ram|GMC|Cadillac|'
-            'Lincoln|Chrysler|Fiat|Porsche|Land Rover|Jaguar|Tesla|Mini|'
-            'Infiniti|Acura|Genesis|MG|Changan|Great Wall|Haval|Jetour|JAC'
-        )
-
-        pattern = re.compile(
-            rf'({marcas_conocidas})\s+([\w\s\-]+?)\s+(\d{{4}})\s+.*?'
-            rf'(?:RD\$|DOP|US\$|USD)?\s*([\d,]+(?:\.\d{{2}})?)',
-            re.IGNORECASE
-        )
-
-        for m in pattern.finditer(text):
-            try:
-                v_marca = m.group(1).strip()
-                v_modelo = m.group(2).strip()[:50]
-                v_año = int(m.group(3))
-                v_valor = float(m.group(4).replace(',', ''))
-
-                if v_valor < 1000 or v_año < 1990:
-                    continue
-
-                vehicle = {
-                    'source': 'dgii',
-                    'marca': v_marca,
-                    'modelo': v_modelo,
-                    'submodelo': '',
-                    'año': v_año,
-                    'precio_dop': v_valor if v_valor > 50000 else 0,
-                    'precio_usd': v_valor if v_valor <= 50000 else 0,
-                    'moneda': 'DOP' if v_valor > 50000 else 'USD',
-                    'condicion': 'Referencia DGII',
-                    'tipo_valor': 'tasacion_fiscal',
-                    'fecha_consulta': datetime.now().isoformat(),
-                }
-
-                if self._matches_filter(vehicle, marca, modelo, año):
-                    vehicles.append(vehicle)
-                    if len(vehicles) >= max_results:
-                        break
-            except (ValueError, IndexError):
+            # Verificar si es la tabla de vehículos (tiene columnas Marca|Modelo|Tipo|Año|Valor)
+            header = rows[0]
+            header_text = header.get_text().lower()
+            if 'marca' not in header_text and 'modelo' not in header_text:
                 continue
 
+            for row in rows[1:]:
+                cells = row.find_all('td')
+                if len(cells) < 5:
+                    continue
+
+                texts = [c.get_text(strip=True) for c in cells]
+
+                try:
+                    v_marca = texts[0].strip()
+                    v_modelo = texts[1].strip()
+                    v_tipo = texts[2].strip() if len(texts) > 2 else ''
+                    v_año_text = texts[3].strip() if len(texts) > 3 else ''
+                    v_valor_text = texts[4].strip() if len(texts) > 4 else ''
+
+                    # Parsear año
+                    año_match = re.search(r'(\d{4})', v_año_text)
+                    v_año = int(año_match.group(1)) if año_match else 0
+
+                    # Parsear valor (formato: RD$1,518,577.29)
+                    valor_clean = re.sub(r'[RD$\s]', '', v_valor_text).replace(',', '')
+                    v_valor = float(valor_clean) if valor_clean else 0
+
+                    if v_valor <= 0 or not v_marca:
+                        continue
+
+                    # Filtrar por marca/modelo/año si se especificaron
+                    if marca and marca.upper() not in v_marca.upper():
+                        continue
+                    if modelo and modelo.upper() not in v_modelo.upper():
+                        continue
+                    if año and v_año != año:
+                        continue
+
+                    vehicles.append({
+                        'source': 'dgii',
+                        'marca': v_marca,
+                        'modelo': v_modelo,
+                        'submodelo': '',
+                        'año': v_año,
+                        'precio_dop': v_valor,
+                        'precio_usd': 0,
+                        'moneda': 'DOP',
+                        'condicion': 'Referencia DGII',
+                        'tipo_valor': 'tasacion_fiscal',
+                        'tipo_vehiculo': v_tipo,
+                        'fecha_consulta': datetime.now().isoformat(),
+                    })
+
+                    if len(vehicles) >= max_results:
+                        return vehicles
+
+                except (ValueError, IndexError) as e:
+                    continue
+
         return vehicles
 
-    def _matches_filter(
-        self, vehicle: Dict, marca: Optional[str],
-        modelo: Optional[str], año: Optional[int],
-    ) -> bool:
-        """Verifica si un vehículo coincide con los filtros."""
-        if marca and marca.lower() not in vehicle.get('marca', '').lower():
-            return False
-        if modelo and modelo.lower() not in vehicle.get('modelo', '').lower():
-            return False
-        if año and vehicle.get('año') and vehicle['año'] != año:
-            return False
-        return True
-
-    def _get_aspnet_field(self, soup: BeautifulSoup, name: str) -> str:
-        """Extrae un campo hidden de un formulario ASP.NET."""
+    def _get_hidden(self, soup: BeautifulSoup, name: str) -> str:
+        """Extrae campo hidden de formulario ASP.NET."""
         field = soup.find('input', {'name': name})
         return field.get('value', '') if field else ''
 
+    def _find_option_value(self, soup: BeautifulSoup, control_name: str, search_text: Optional[str]) -> Optional[str]:
+        """Busca el valor de una opción en un dropdown ASP.NET."""
+        if not search_text:
+            return None
 
-# Instancia global
+        select = soup.find('select', {'name': control_name})
+        if not select:
+            return None
+
+        search_upper = search_text.upper().strip()
+
+        for option in select.find_all('option'):
+            option_text = option.get_text(strip=True).upper()
+            if option_text == search_upper or search_upper in option_text:
+                return option.get('value', '')
+
+        return None
+
+
 dgii_scraper = DGIIScraper()
